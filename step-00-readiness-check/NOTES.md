@@ -21,7 +21,7 @@ Date: 2026-12-24
 | 4. HTTP, JSON and APIs | Yes | Explanations from Claude |
 | 5. SQL basics | Yes, after practice | Explanations from Claude. To read: 19.2, tables, rows and keys |
 | 6. Keeping secrets safe | Yes, after practice | Explanations from Claude |
-| 7. Working with Claude in a Claude project | In progress: folder, fork and skills added, skill tried; project instructions still to add | Explanations from Claude |
+| 7. Working with Claude in a Claude project | Yes: folder, fork, skills and project instructions added, skill tried | Explanations from Claude |
 
 ## Reflection
 
