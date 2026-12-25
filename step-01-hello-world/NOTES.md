@@ -59,7 +59,7 @@ i selected and typed my names and authorization to connect the server
 
 ## Practice
 
-<!-- TO DO (laiba): your practice answers, given before you see the key. The practice-questions skill gives you this line. -->
+Practice: 1 C, 2 A, 3 A, 4 A, 5 C, 6 C, 7 D, 8 B, 9 B, 10 C, 11 D, 12 C, 13 B, 14 D, 15 D
 
 ## Reflection
 
