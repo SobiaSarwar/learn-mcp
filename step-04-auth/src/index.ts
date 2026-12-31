@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
-import { AUTH_PATH, createAuth, settingsFor } from "./auth.ts";
+import { AUTH_PATH, createAuth, isLocal, settingsFor } from "./auth.ts";
 import { listMembers } from "./companies.ts";
 import type { Caller } from "./identity.ts";
 import { callerFrom, withCaller } from "./identity.ts";
@@ -400,7 +400,16 @@ const APP_AUTH_PATHS = new Set([
 // Workers expects an object with a fetch method here, not the handler itself.
 export default {
 	async fetch(request, workerEnv) {
-		const { pathname } = new URL(request.url);
+		const url = new URL(request.url);
+		const { pathname } = url;
+		// Without https, anyone on the same network could read a password or a token.
+		if (url.protocol === "http:" && !isLocal(url.hostname)) {
+			if (request.method !== "GET") {
+				return new Response("Use the https address", { status: 403 });
+			}
+			url.protocol = "https:";
+			return Response.redirect(url.href, 308);
+		}
 		const isPage = PAGE_PATHS.has(pathname);
 		if (pathname !== MCP_PATH && !isPage && !APP_AUTH_PATHS.has(pathname)) {
 			return new Response("Not Found", { status: 404 });

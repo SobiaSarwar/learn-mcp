@@ -33,6 +33,17 @@ export function html(strings: TemplateStringsArray, ...parts: Array<Part>): Safe
 	);
 }
 
+// For names that strangers choose. Hidden characters can turn the text around them
+// backwards or start a new line, so that a page or a list seems to say something
+// else. This takes them out and keeps the name short.
+export function cleanName(name: string): string {
+	return name
+		.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]+/gu, " ")
+		.replaceAll(/\s+/g, " ")
+		.trim()
+		.slice(0, 100);
+}
+
 const STYLE = `
 	:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
 	main { max-width: 26rem; margin: 3rem auto; padding: 0 1rem; }
@@ -64,6 +75,8 @@ export function page(title: string, body: SafeHtml, status = 200, headers = new 
 	// The address holds the sign-in request, so other sites never get to see it.
 	headers.set("Referrer-Policy", "same-origin");
 	headers.set("X-Content-Type-Options", "nosniff");
+	// From now on, the browser uses only the encrypted address of this server.
+	headers.set("Strict-Transport-Security", "max-age=31536000");
 	// Nothing may run here and no site may put this page in a frame. form-action
 	// lets a form end at the app the person came from, which browsers check too.
 	headers.set(

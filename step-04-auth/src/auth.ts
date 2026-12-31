@@ -137,10 +137,17 @@ export function createAuth(settings: AuthSettings, db: D1Database) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
+// "localhost" and "127.0.0.1" mean the server that runs on this computer.
+export function isLocal(hostname: string): boolean {
+	return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 // The address in every token must be the real one, so it comes from our settings
 // and not from the request. Only a server on this computer uses its own address.
 export function settingsFor(request: Request, env: Env): AuthSettings {
 	const { origin, hostname } = new URL(request.url);
-	const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
-	return { origin: isLocal ? origin : env.BETTER_AUTH_URL, secret: env.BETTER_AUTH_SECRET };
+	return {
+		origin: isLocal(hostname) ? origin : env.BETTER_AUTH_URL,
+		secret: env.BETTER_AUTH_SECRET,
+	};
 }

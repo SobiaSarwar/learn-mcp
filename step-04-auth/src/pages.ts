@@ -1,10 +1,10 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { z } from "zod";
 import type { Auth, AuthSettings } from "./auth.ts";
-import { AUTH_PATH } from "./auth.ts";
+import { AUTH_PATH, isLocal } from "./auth.ts";
 import { findRole, listCompanies } from "./companies.ts";
 import type { SafeHtml } from "./html.ts";
-import { html, page } from "./html.ts";
+import { cleanName, html, page } from "./html.ts";
 
 // The pages a person sees while connecting an app. Better Auth sends them from
 // one to the next, and each address carries the app's request with a signature.
@@ -19,7 +19,7 @@ interface PageContext {
 }
 
 // What the browser sent. Every handler checks the fields it needs.
-type Form = Record<string, string | File>;
+type Form = Record<string, string>;
 
 type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 
@@ -175,15 +175,16 @@ async function consentPage(context: PageContext, { user, session }: Session, pro
 	const company = companies.find(({ id }) => id === activeOrganizationId);
 	const redirect = URL.parse(query.get("redirect_uri") ?? "");
 	const destination = redirect?.host || redirect?.href || "an unknown address";
-	const isThisComputer = redirect?.hostname === "localhost" || redirect?.hostname === "127.0.0.1";
+	const isThisComputer = isLocal(redirect?.hostname ?? "");
 	// An app chooses its own name, so the page shows its real addresses too.
 	const publisher = URL.parse(clientId)?.host;
 	return page(
 		"Allow this app?",
 		html`${problemNote(problem)}
 			<p>
-				An app that calls itself <strong>${client.client_name ?? "(no name)"}</strong> wants to
-				read, save and delete your notes in <strong>${company?.name ?? "(no company)"}</strong>.
+				An app that calls itself
+				<strong>${cleanName(client.client_name ?? "") || "(no name)"}</strong> wants to read, save
+				and delete your notes in <strong>${company?.name ?? "(no company)"}</strong>.
 			</p>
 			<p>
 				${publisher ? html`Its identity page is on <strong>${publisher}</strong>.` : "Nobody has checked this app's name."}
@@ -209,7 +210,7 @@ async function consentPage(context: PageContext, { user, session }: Session, pro
 const text = z.string().catch("");
 const signInForm = z.object({ email: text, password: text });
 const signUpForm = z.object({
-	name: text.transform((name) => name.trim()),
+	name: text.transform(cleanName),
 	email: text,
 	password: text,
 });
@@ -225,8 +226,8 @@ async function handleSignIn(context: PageContext, form: Form) {
 
 async function handleSignUp(context: PageContext, form: Form) {
 	const { name, email, password } = signUpForm.parse(form);
-	if (!name || name.length > 100) {
-		return signUpPage(context, "Please enter your name.", name.slice(0, 100), email);
+	if (!name) {
+		return signUpPage(context, "Please enter your name.", name, email);
 	}
 	const body = { name, email, password, oauth_query: context.query.toString() };
 	const response = await callAuth(context, "/sign-up/email", body);
@@ -301,6 +302,10 @@ export async function handlePage(
 			403,
 		);
 	}
+	// Read as text, so a body that isn't one of our forms can't cause an error: its
+	// fields are just missing. It is always read, because a body left waiting can
+	// hold up the next request.
+	const form = Object.fromEntries(new URLSearchParams(isPost ? await request.text() : ""));
 	const query = await readSignedQuery(url, settings.secret);
 	if (!query) {
 		return page(
@@ -313,7 +318,6 @@ export async function handlePage(
 		);
 	}
 	const context: PageContext = { request, auth, settings, db, query };
-	const form = isPost ? Object.fromEntries(await request.formData()) : {};
 
 	if (url.pathname === "/sign-in") {
 		return isPost ? handleSignIn(context, form) : signInPage(context);
