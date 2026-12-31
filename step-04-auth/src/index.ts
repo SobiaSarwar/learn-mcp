@@ -2,7 +2,9 @@ import { env } from "cloudflare:workers";
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
+import { AUTH_PATH, createAuth, settingsFor } from "./auth.ts";
 import { createNote, deleteNote, getNote, listNotes } from "./notes.ts";
+import { handlePage, PAGE_PATHS } from "./pages.ts";
 
 const noteId = z
 	.string()
@@ -282,9 +284,31 @@ function createServer(): McpServer {
 // Its notify methods reach only the streams open on this copy of the Worker.
 const handler = createMcpHandler(createServer, { route: "/mcp" });
 
+// The only sign-in addresses that apps may call. Better Auth has many more, such
+// as inviting people to a company, and those stay closed.
+const APP_AUTH_PATHS = new Set([
+	"/.well-known/oauth-protected-resource",
+	"/.well-known/oauth-protected-resource/mcp",
+	`/.well-known/oauth-authorization-server${AUTH_PATH}`,
+	`${AUTH_PATH}/.well-known/oauth-authorization-server`,
+	`${AUTH_PATH}/jwks`,
+	`${AUTH_PATH}/error`,
+	`${AUTH_PATH}/oauth2/authorize`,
+	`${AUTH_PATH}/oauth2/token`,
+	`${AUTH_PATH}/oauth2/register`,
+	`${AUTH_PATH}/oauth2/revoke`,
+]);
+
 // Workers expects an object with a fetch method here, not the handler itself.
 export default {
 	fetch(request, workerEnv, ctx) {
-		return handler(request, workerEnv, ctx);
+		const { pathname } = new URL(request.url);
+		const isPage = PAGE_PATHS.has(pathname);
+		if (!isPage && !APP_AUTH_PATHS.has(pathname)) {
+			return handler(request, workerEnv, ctx);
+		}
+		const settings = settingsFor(request, workerEnv);
+		const auth = createAuth(settings, workerEnv.DB);
+		return isPage ? handlePage(request, auth, settings, workerEnv.DB) : auth.handler(request);
 	},
 } satisfies ExportedHandler<Env>;
