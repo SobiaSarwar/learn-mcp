@@ -1,9 +1,9 @@
 # Lesson progress
 
 - **Step:** 04, Adding Authorization (`step-04-auth`)
-- **Last finished:** instruction 5: `/mcp` needs a valid token, and the role is looked up on every request (48 tests pass, tried on the local server); not committed or deployed
-- **Next:** instruction 6, give each person their own notes (everyone signed in still shares them) and add `list_company_members`; still to decide: Dynamic Client Registration, after testing both apps online
-- **Step 04 choices:** anyone with the link may sign up, with a limit on repeated tries (Sobia: new customers connect easily); no email invitations until the server can check emails, so we add one test worker ourselves (Sobia: good for safety)
+- **Last finished:** instruction 6: each person has their own notes in each company, and `list_company_members` is for admins only (56 tests pass, tried on the local server with two people); not committed or deployed
+- **Next:** instruction 7, set the online secret by hand, deploy, and connect Claude and ChatGPT; still to decide: Dynamic Client Registration, after testing both apps online
+- **Step 04 choices:** anyone with the link may sign up, with a limit on repeated tries (Sobia: new customers connect easily); no email invitations until the server can check emails, so we add one test worker ourselves (Sobia: good for safety); notes are kept by ID, not by name (Sobia worked out that a name is not unique)
 - **Step 04 plan, told to Sobia:** a personal company's creator is `admin`, others are `member`; email service later; test the free plan first and show options before anything costs money.
 - **My decisions:** saved in Sobia's own words in step 03's `NOTES.md`
 - **Good to know:** test in the Claude app, because the web browser is probably signed in to another Claude account

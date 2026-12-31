@@ -52,3 +52,30 @@ export async function createPersonalCompany(db: D1Database, userId: string): Pro
 			.bind(crypto.randomUUID(), companyId, userId, now),
 	]);
 }
+
+export interface Member {
+	name: string;
+	email: string;
+	role: string;
+	joinedAt: string;
+}
+
+// The people in one company, a page at a time.
+export async function listMembers(
+	db: D1Database,
+	companyId: string,
+	limit: number,
+	offset: number,
+): Promise<{ members: Array<Member>; nextOffset?: number }> {
+	const { results } = await db
+		.prepare(
+			`SELECT u.name, u.email, m.role, m.createdAt AS joinedAt FROM member m
+			JOIN "user" u ON u.id = m.userId
+			WHERE m.organizationId = ?1 ORDER BY u.name, u.id LIMIT ?2 OFFSET ?3`,
+		)
+		// One more than asked for tells us whether there is another page.
+		.bind(companyId, limit + 1, offset)
+		.all<Member>();
+	const members = results.slice(0, limit);
+	return results.length > limit ? { members, nextOffset: offset + limit } : { members };
+}

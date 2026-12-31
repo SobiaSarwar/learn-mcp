@@ -1,79 +1,10 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { COMPANY_CLAIM, createAuth } from "../src/auth.ts";
+import { COMPANY_CLAIM } from "../src/auth.ts";
+import type { Changes } from "./mcp.ts";
+import { callMcp, callTool, makeToken } from "./mcp.ts";
 import { connect, newBrowser, ORIGIN } from "./sign-in.ts";
-
-const PROTOCOL_VERSION = "2026-07-28";
-
-// The fields of a token that a test changes.
-type Changes = Record<string, string | number | undefined>;
-
-function callMcp(
-	token: string | null,
-	method: string,
-	name?: string,
-	args?: Record<string, string>,
-) {
-	const headers = new Headers({
-		Host: "localhost",
-		"Content-Type": "application/json",
-		Accept: "application/json, text/event-stream",
-		"MCP-Protocol-Version": PROTOCOL_VERSION,
-		"Mcp-Method": method,
-	});
-	if (name !== undefined) {
-		headers.set("Mcp-Name", name);
-	}
-	if (token !== null) {
-		headers.set("Authorization", `Bearer ${token}`);
-	}
-	return exports.default.fetch(`${ORIGIN}/mcp`, {
-		method: "POST",
-		headers,
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method,
-			params: {
-				name,
-				arguments: args,
-				_meta: {
-					"io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-					"io.modelcontextprotocol/clientInfo": { name: "test", version: "1.0.0" },
-					"io.modelcontextprotocol/clientCapabilities": {},
-				},
-			},
-		}),
-	});
-}
-
-function callTool(token: string | null, name: string, args: Record<string, string> = {}) {
-	return callMcp(token, "tools/call", name, args);
-}
-
-// Makes a token with the server's own key, so that only the changed part can be
-// the reason why it is refused.
-async function makeToken(userId: string, changes: Changes = {}): Promise<string> {
-	const auth = createAuth({ origin: ORIGIN, secret: env.BETTER_AUTH_SECRET }, env.DB);
-	const now = Math.floor(Date.now() / 1000);
-	const { token } = await auth.api.signJWT({
-		body: {
-			payload: {
-				iss: `${ORIGIN}/api/auth`,
-				aud: `${ORIGIN}/mcp`,
-				sub: userId,
-				azp: "test-app",
-				scope: "notes",
-				iat: now,
-				exp: now + 60,
-				[COMPANY_CLAIM]: `personal-${userId}`,
-				...changes,
-			},
-		},
-	});
-	return token;
-}
 
 function expectDirections(response: Response) {
 	expect(response.status).toBe(401);
@@ -183,5 +114,5 @@ it("offers no tool that takes a company, a person or a role as input", async () 
 		})
 		.parse(await response.json());
 	const inputs = result.tools.flatMap((tool) => Object.keys(tool.inputSchema.properties));
-	expect(new Set(inputs)).toEqual(new Set(["customer", "text", "limit", "cursor", "id"]));
+	expect(new Set(inputs)).toEqual(new Set(["customer", "text", "limit", "cursor", "id", "offset"]));
 });

@@ -15,9 +15,13 @@ export interface Caller {
 	role: "admin" | "member";
 }
 
+// Our IDs hold only letters, numbers, "-" and "_". They become part of the keys
+// that keep notes apart, so an ID with a ":" in it must never get through.
+const idSchema = z.string().regex(/^[\w-]+$/);
+
 const callerSchema = z.object({
-	userId: z.string().min(1),
-	companyId: z.string().min(1),
+	userId: idSchema,
+	companyId: idSchema,
 	role: z.enum(["admin", "member"]),
 });
 

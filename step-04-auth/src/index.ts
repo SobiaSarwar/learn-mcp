@@ -3,9 +3,10 @@ import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontex
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { AUTH_PATH, createAuth, settingsFor } from "./auth.ts";
+import { listMembers } from "./companies.ts";
 import type { Caller } from "./identity.ts";
 import { callerFrom, withCaller } from "./identity.ts";
-import { createNote, deleteNote, getNote, listNotes } from "./notes.ts";
+import { createNote, deleteNote, getNote, listNotes, notesPrefix } from "./notes.ts";
 import { handlePage, PAGE_PATHS } from "./pages.ts";
 
 const noteId = z
@@ -38,17 +39,16 @@ function resourceTitle(customer: string, createdAt: string): string {
 }
 
 // Say what is wrong and what to do next, so the model can recover by itself.
-// We don't guess why the note is missing, because the tool can't know.
+function toolError(text: string) {
+	return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
+// The same answer for a note that never existed and for somebody else's note, so
+// nobody can find out which note IDs are real.
 function noteNotFound(id: string) {
-	return {
-		isError: true,
-		content: [
-			{
-				type: "text" as const,
-				text: `No note was found with the ID ${id}. Use list_notes to see the notes that exist, then try again with an ID from that list.`,
-			},
-		],
-	};
+	return toolError(
+		`No note was found with the ID ${id}. Use list_notes to see the notes that exist, then try again with an ID from that list.`,
+	);
 }
 
 // What the summarize_notes prompt puts in the chat. Notes have no tag of their
@@ -58,11 +58,11 @@ function noteNotFound(id: string) {
 function summaryRequest(tag?: string): string {
 	const [opening, whenEmpty] = tag
 		? [
-				`Summarize our customer notes about ${JSON.stringify(tag)}. Use \`list_notes\` to see the notes, going through every page, and \`get_note\` to read them in full and find the ones that match. The list shows only the first words of each note, so don't decide from the list alone.`,
+				`Summarize my customer notes about ${JSON.stringify(tag)}. Use \`list_notes\` to see the notes, going through every page, and \`get_note\` to read them in full and find the ones that match. The list shows only the first words of each note, so don't decide from the list alone.`,
 				"If no note matches, say so.",
 			]
 		: [
-				"Summarize all our customer notes. Use `list_notes` to see the notes, going through every page, and `get_note` to read each one in full.",
+				"Summarize all my customer notes. Use `list_notes` to see the notes, going through every page, and `get_note` to read each one in full.",
 				"If there are no notes, say so.",
 			];
 	return `${opening} If notes are already attached to this chat, use those too. Group the summary by customer, with dates. ${whenEmpty}`;
@@ -76,7 +76,8 @@ function logChange(event: string, { companyId, userId, role }: Caller, noteId: s
 
 // Runs once per request, so no two requests ever share a server object. The
 // caller comes from the checked token, so every tool below knows who is asking.
-function createServer(caller: Caller): McpServer {
+// notesChanged tells the caller's own apps to fetch their list of notes again.
+function createServer(caller: Caller, notesChanged: () => void): McpServer {
 	const server = new McpServer(
 		{ name: "learn-mcp-step-04", version: "1.0.0" },
 		{ cacheHints: { "resources/list": LIST_CACHE } },
@@ -88,7 +89,7 @@ function createServer(caller: Caller): McpServer {
 		"note",
 		new ResourceTemplate("note://{id}", {
 			list: async () => {
-				const { notes } = await listNotes(env.NOTES, MAX_LISTED_RESOURCES);
+				const { notes } = await listNotes(env.NOTES, caller, MAX_LISTED_RESOURCES);
 				return {
 					resources: notes.map((note) => {
 						const title = resourceTitle(note.customer, note.createdAt);
@@ -100,14 +101,14 @@ function createServer(caller: Caller): McpServer {
 		}),
 		{
 			title: "Customer note",
-			description: "One note from Stockroom's shared notebook, in full.",
+			description: "One of your own notes, in full.",
 			mimeType: "text/plain",
 			cacheHint: NOTE_CACHE,
 		},
 		async (uri, variables) => {
 			// The address comes from outside, so check the ID before using it as a key.
 			const id = noteId.safeParse(variables.id);
-			const note = id.success ? await getNote(env.NOTES, id.data) : null;
+			const note = id.success ? await getNote(env.NOTES, caller, id.data) : null;
 			if (!note) {
 				// An empty answer would look like a note with nothing in it.
 				throw new ResourceNotFoundError(
@@ -129,7 +130,7 @@ function createServer(caller: Caller): McpServer {
 		{
 			title: "Summarize customer notes",
 			description:
-				"Get a summary of the team's customer notes, grouped by customer. Add a tag to cover one topic only.",
+				"Get a summary of your customer notes, grouped by customer. Add a tag to cover one topic only.",
 			argsSchema: z.object({
 				tag: z
 					.string()
@@ -150,7 +151,7 @@ function createServer(caller: Caller): McpServer {
 			title: "Save a customer note",
 			// The model reads this text to decide when to call the tool.
 			description:
-				"Save a customer note to Stockroom's shared notebook, where the whole sales team can read it. Use it when the user tells you about a customer's call, visit, request or complaint and wants it saved.",
+				"Save a customer note to the user's own notebook. Only this user can read it, not their colleagues. Use it when the user tells you about a customer's call, visit, request or complaint and wants it saved.",
 			inputSchema: z.object({
 				customer: z
 					.string()
@@ -175,10 +176,10 @@ function createServer(caller: Caller): McpServer {
 			},
 		},
 		async ({ customer, text }) => {
-			const note = await createNote(env.NOTES, customer, text);
+			const note = await createNote(env.NOTES, caller, customer, text);
 			logChange("note.created", caller, note.id);
 			// Tell apps that are listening to fetch the list of resources again.
-			handler.notify.resourcesChanged();
+			notesChanged();
 			// Text is for reading; structuredContent is the same answer as data.
 			return {
 				content: [{ type: "text", text: `Saved a note about ${note.customer} (ID ${note.id}).` }],
@@ -192,7 +193,7 @@ function createServer(caller: Caller): McpServer {
 		{
 			title: "List customer notes",
 			description:
-				"List the saved customer notes, newest first, with each note's ID, customer, date and first words. Use it when the user wants to see or find notes. To read one note in full, use get_note.",
+				"List the user's own saved customer notes, newest first, with each note's ID, customer, date and first words. Use it when the user wants to see or find notes. To read one note in full, use get_note.",
 			inputSchema: z.object({
 				limit: z.number().int().min(1).max(50).default(20).describe("How many notes to return"),
 				cursor: z
@@ -215,7 +216,15 @@ function createServer(caller: Caller): McpServer {
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 		async ({ limit, cursor }) => {
-			const page = await listNotes(env.NOTES, limit, cursor);
+			const page = await listNotes(env.NOTES, caller, limit, cursor).catch((error: unknown) => {
+				if (cursor === undefined) {
+					throw error;
+				}
+				return null;
+			});
+			if (!page) {
+				return toolError("That cursor doesn't work. Call list_notes again without a cursor.");
+			}
 			const lines = page.notes.map(
 				(note) =>
 					`- ${note.createdAt.slice(0, 10)} ${note.customer}: ${note.preview} (ID ${note.id})`,
@@ -244,7 +253,7 @@ function createServer(caller: Caller): McpServer {
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 		async ({ id }) => {
-			const note = await getNote(env.NOTES, id);
+			const note = await getNote(env.NOTES, caller, id);
 			if (!note) {
 				return noteNotFound(id);
 			}
@@ -274,15 +283,66 @@ function createServer(caller: Caller): McpServer {
 			},
 		},
 		async ({ id }) => {
-			const note = await deleteNote(env.NOTES, id);
+			const note = await deleteNote(env.NOTES, caller, id);
 			if (!note) {
 				return noteNotFound(id);
 			}
 			logChange("note.deleted", caller, id);
-			handler.notify.resourcesChanged();
+			notesChanged();
 			return {
 				content: [{ type: "text", text: `Deleted the note about ${note.customer} (ID ${id}).` }],
 				structuredContent: { id, customer: note.customer },
+			};
+		},
+	);
+
+	server.registerTool(
+		"list_company_members",
+		{
+			title: "List company members",
+			description:
+				"List the people in the user's own company, with each person's name, email and role. Only an admin of the company may use it. Use it when an admin asks who is in the company or who has which role.",
+			inputSchema: z.object({
+				limit: z.number().int().min(1).max(50).default(20).describe("How many people to return"),
+				offset: z
+					.number()
+					.int()
+					.min(0)
+					.max(100_000)
+					.default(0)
+					.describe("For the next page only: the nextOffset from the previous result"),
+			}),
+			outputSchema: z.object({
+				members: z.array(
+					z.object({
+						name: z.string(),
+						email: z.string().describe("As typed at sign-up; nobody has checked it"),
+						role: z.string(),
+						joinedAt: z.string().describe("When the person joined, in UTC"),
+					}),
+				),
+				nextOffset: z.number().optional().describe("Present only when there are more people"),
+			}),
+			annotations: { readOnlyHint: true, openWorldHint: false },
+		},
+		async ({ limit, offset }) => {
+			// The role was looked up for this request, so it is today's role.
+			if (caller.role !== "admin") {
+				return toolError(
+					"403 Forbidden: only an admin can list the people in this company, and this user is a member. Trying again won't help. They can ask an admin of their company.",
+				);
+			}
+			const page = await listMembers(env.DB, caller.companyId, limit, offset);
+			const lines = page.members.map(({ name, email, role }) => `- ${name} (${email}), ${role}`);
+			const more =
+				page.nextOffset === undefined
+					? ""
+					: `\nThere are more people. Next offset: ${page.nextOffset}`;
+			return {
+				content: [
+					{ type: "text", text: lines.length ? lines.join("\n") + more : "Nobody else is listed." },
+				],
+				structuredContent: { ...page },
 			};
 		},
 	);
@@ -292,12 +352,35 @@ function createServer(caller: Caller): McpServer {
 
 const MCP_PATH = "/mcp";
 
-// Created once, when the Worker starts. That is safe because the handler holds
-// no request data: it only knows how to call createServer for each request.
-// Its notify methods reach only the streams open on this copy of the Worker.
-const handler = createMcpHandler(({ authInfo }) => createServer(callerFrom(authInfo)), {
-	route: MCP_PATH,
-});
+// A handler's notify reaches every app listening on it, so each person gets a
+// handler of their own: nobody learns when somebody else saves a note. It holds
+// no notes and no role, and reaches only apps on this copy of the Worker.
+const handlers = new Map<string, ReturnType<typeof createMcpHandler>>();
+const MAX_HANDLERS = 1000;
+
+function handlerFor(caller: Caller) {
+	const key = notesPrefix(caller);
+	const existing = handlers.get(key);
+	if (existing) {
+		return existing;
+	}
+	// Forget the oldest one when there are too many. Its apps only miss a signal,
+	// and they ask for the list again by themselves soon after.
+	const [oldest] = handlers.keys();
+	if (oldest !== undefined && handlers.size >= MAX_HANDLERS) {
+		handlers.delete(oldest);
+	}
+	const handler = createMcpHandler(
+		// The caller is read again for each request, so a new role counts at once.
+		({ authInfo }) =>
+			createServer(callerFrom(authInfo), () => {
+				handler.notify.resourcesChanged();
+			}),
+		{ route: MCP_PATH },
+	);
+	handlers.set(key, handler);
+	return handler;
+}
 
 // The only sign-in addresses that apps may call. Better Auth has many more, such
 // as inviting people to a company, and those stay closed.
@@ -326,7 +409,7 @@ export default {
 		const auth = createAuth(settings, workerEnv.DB);
 		if (pathname === MCP_PATH) {
 			return withCaller(request, auth, settings, workerEnv.DB, (checked, authInfo) =>
-				handler.fetch(checked, { authInfo }),
+				handlerFor(callerFrom(authInfo)).fetch(checked, { authInfo }),
 			);
 		}
 		return isPage ? handlePage(request, auth, settings, workerEnv.DB) : auth.handler(request);

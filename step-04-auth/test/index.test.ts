@@ -158,7 +158,7 @@ it("serves nothing outside /mcp", async () => {
 	expect(response.status).toBe(404);
 });
 
-it("lists the four notes tools, with the right safety signs", async () => {
+it("lists the tools, with the right safety signs", async () => {
 	const { tools = [] } = await send("tools/list");
 	const signs = Object.fromEntries(
 		tools.map((tool) => [
@@ -172,6 +172,7 @@ it("lists the four notes tools, with the right safety signs", async () => {
 		list_notes: [true, false],
 		get_note: [true, false],
 		delete_note: [false, true],
+		list_company_members: [true, false],
 	});
 });
 
@@ -357,14 +358,14 @@ it("offers one prompt, with an optional tag", async () => {
 
 it("asks for a summary of the notes about a tag", async () => {
 	expect(await promptText({ tag: " issues " })).toBe(
-		'Summarize our customer notes about "issues". Use `list_notes` to see the notes, going through every page, and `get_note` to read them in full and find the ones that match. The list shows only the first words of each note, so don\'t decide from the list alone. If notes are already attached to this chat, use those too. Group the summary by customer, with dates. If no note matches, say so.',
+		'Summarize my customer notes about "issues". Use `list_notes` to see the notes, going through every page, and `get_note` to read them in full and find the ones that match. The list shows only the first words of each note, so don\'t decide from the list alone. If notes are already attached to this chat, use those too. Group the summary by customer, with dates. If no note matches, say so.',
 	);
 });
 
 it("asks for a summary of all the notes when the tag is missing or empty", async () => {
 	const text = await promptText({});
 	expect(text).toBe(
-		"Summarize all our customer notes. Use `list_notes` to see the notes, going through every page, and `get_note` to read each one in full. If notes are already attached to this chat, use those too. Group the summary by customer, with dates. If there are no notes, say so.",
+		"Summarize all my customer notes. Use `list_notes` to see the notes, going through every page, and `get_note` to read each one in full. If notes are already attached to this chat, use those too. Group the summary by customer, with dates. If there are no notes, say so.",
 	);
 	expect(await promptText({ tag: "" })).toBe(text);
 	expect(await promptText({ tag: "   " })).toBe(text);
