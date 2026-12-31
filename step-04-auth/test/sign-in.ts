@@ -64,19 +64,35 @@ export function pathOf(address: string): string {
 	return new URL(address, ORIGIN).pathname;
 }
 
-export async function registerApp(): Promise<string> {
-	const response = await exports.default.fetch(`${ORIGIN}/api/auth/oauth2/register`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "cf-connecting-ip": newBrowser().address },
-		body: JSON.stringify({
-			client_name: "<b>Test app</b>",
-			redirect_uris: [CALLBACK],
-			token_endpoint_auth_method: "none",
-		}),
-	});
-	const body = await response.json();
-	expect(response.ok, JSON.stringify(body)).toBe(true);
-	return z.object({ client_id: z.string() }).parse(body).client_id;
+// Saves an app straight into the test database, because our server lets nobody
+// register one. Real apps come in through their identity page.
+export async function registerApp(name = "<b>Test app</b>"): Promise<string> {
+	const clientId = crypto.randomUUID();
+	const now = new Date().toISOString();
+	// The first request makes the sign-in server save the address of /mcp, and an
+	// app must be linked to it.
+	await exports.default.fetch(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+	await env.DB.prepare(
+		`INSERT INTO oauthClient (id, clientId, name, redirectUris, tokenEndpointAuthMethod,
+			grantTypes, responseTypes, scopes, requirePKCE, createdAt, updatedAt)
+		VALUES (?1, ?1, ?2, ?3, 'none', ?4, ?5, ?6, 1, ?7, ?7)`,
+	)
+		.bind(
+			clientId,
+			name,
+			JSON.stringify([CALLBACK]),
+			JSON.stringify(["authorization_code", "refresh_token"]),
+			JSON.stringify(["code"]),
+			JSON.stringify(["notes", "offline_access"]),
+			now,
+		)
+		.run();
+	await env.DB.prepare(
+		"INSERT INTO oauthClientResource (id, clientId, resourceId, createdAt) VALUES (?1, ?1, ?2, ?3)",
+	)
+		.bind(clientId, `${ORIGIN}/mcp`, now)
+		.run();
+	return clientId;
 }
 
 export async function startConnecting(clientId: string, redirectUri = CALLBACK) {

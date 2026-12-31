@@ -55,10 +55,12 @@ it("tells apps where and how to sign in", async () => {
 	const server = await exports.default.fetch(
 		`${ORIGIN}/.well-known/oauth-authorization-server/api/auth`,
 	);
-	expect(await server.json()).toMatchObject({
+	const details = await server.json();
+	// Apps are not told about the older way to register, because it is off.
+	expect(details).not.toHaveProperty("registration_endpoint");
+	expect(details).toMatchObject({
 		issuer: `${ORIGIN}/api/auth`,
 		client_id_metadata_document_supported: true,
-		registration_endpoint: `${ORIGIN}/api/auth/oauth2/register`,
 		code_challenge_methods_supported: ["S256"],
 		token_endpoint_auth_methods_supported: expect.arrayContaining(["none", "private_key_jwt"]),
 		grant_types_supported: ["authorization_code", "refresh_token"],

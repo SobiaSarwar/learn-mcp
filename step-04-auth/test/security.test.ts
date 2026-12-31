@@ -18,18 +18,6 @@ import {
 const LIVE = "learn-mcp-step-04.sobia-builds.workers.dev";
 const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 
-function register(app: Record<string, string | Array<string>>) {
-	return exports.default.fetch(`${ORIGIN}/api/auth/oauth2/register`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "cf-connecting-ip": newBrowser().address },
-		body: JSON.stringify({
-			client_name: "Test app",
-			token_endpoint_auth_method: "none",
-			...app,
-		}),
-	});
-}
-
 beforeEach(async () => {
 	await env.DB.prepare("DELETE FROM rateLimit").run();
 });
@@ -92,11 +80,7 @@ it("keeps other sites from framing the pages or running anything in them", async
 });
 
 it("shows an app's name without hidden characters that could change the page's meaning", async () => {
-	const response = await register({
-		client_name: "Claude\u202E\n\u2066 <script>",
-		redirect_uris: ["https://app.example/callback"],
-	});
-	const { client_id: clientId } = await response.json<{ client_id: string }>();
+	const clientId = await registerApp("Claude\u202E\n\u2066 <script>");
 	const browser = newBrowser();
 	const { consentUrl } = await signUp(browser, await startConnecting(clientId));
 	const text = await (await browser.open(consentUrl)).text();
@@ -131,11 +115,19 @@ it("treats a body that isn't a form as an empty form", async () => {
 	expect(await response.text()).toContain('role="alert"');
 });
 
-it("refuses to register an app that would send people to an unsafe address", async () => {
-	const unsafe = ["javascript:alert(1)", "data:text/html,hi", "http://evil.example/callback"];
-	for (const address of unsafe) {
-		expect((await register({ redirect_uris: [address] })).status, address).toBe(400);
-	}
+it("lets nobody register an app", async () => {
+	const response = await exports.default.fetch(`${ORIGIN}/api/auth/oauth2/register`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", "cf-connecting-ip": newBrowser().address },
+		body: JSON.stringify({
+			client_name: "Claude",
+			redirect_uris: ["https://evil.example/callback"],
+			token_endpoint_auth_method: "none",
+		}),
+	});
+	expect(response.status).toBe(404);
+	const saved = env.DB.prepare("SELECT COUNT(*) AS n FROM oauthClient WHERE redirectUris LIKE ?1");
+	expect(await saved.bind("%evil.example%").first<number>("n")).toBe(0);
 });
 
 it("never sends a person to an address the app didn't register", async () => {

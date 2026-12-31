@@ -86,12 +86,11 @@ export function authOptions({ origin, secret }: AuthSettings, getDb: () => D1Dat
 				refreshTokenReuseInterval: 0,
 				// We build this object for every request; remember what is already saved.
 				resourceSeedScope: "process",
-				// The older way for apps to introduce themselves, for apps that can't use
-				// a metadata document. Anyone can register an app this way, so the consent
-				// page always shows where the person will be sent.
-				allowDynamicClientRegistration: true,
-				allowUnauthenticatedClientRegistration: true,
-				clientRegistrationDefaultApplicationType: "infer",
+				// The older way for apps to introduce themselves is off. It let any stranger
+				// register an app under any name, and Claude and ChatGPT don't need it: both
+				// have an identity page, which the cimd plugin below reads.
+				allowDynamicClientRegistration: false,
+				allowUnauthenticatedClientRegistration: false,
 				postLogin: {
 					page: "/choose-company",
 					shouldRedirect: async ({ user, session, isContinuation }) => {

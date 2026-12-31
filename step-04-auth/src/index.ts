@@ -393,7 +393,6 @@ const APP_AUTH_PATHS = new Set([
 	`${AUTH_PATH}/error`,
 	`${AUTH_PATH}/oauth2/authorize`,
 	`${AUTH_PATH}/oauth2/token`,
-	`${AUTH_PATH}/oauth2/register`,
 	`${AUTH_PATH}/oauth2/revoke`,
 ]);
 

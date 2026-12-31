@@ -1,8 +1,8 @@
 # Lesson progress
 
 - **Step:** 04, Adding Authorization (`step-04-auth`)
-- **Last finished:** instruction 8, the security review, on this computer (72 tests pass); its fixes are not committed or deployed yet. Step 04 is live, and Claude and ChatGPT both signed in and show the same note
-- **Next:** commit, then redeploy the fixes; decide on Dynamic Client Registration; then screenshots, NOTES.md, the defence video and the tag
+- **Last finished:** instruction 8, the security review: fixes are live, and Dynamic Client Registration is off (Sobia decided). 72 tests pass; step 04 is live and the three screenshots are in the folder
+- **Next:** commit and push, then NOTES.md, the defence video, the tag `step-04-done` and the form (Claude and ChatGPT both work after the redeploy)
 - **Step 04 choices:** anyone with the link may sign up, with a limit on repeated tries (Sobia: new customers connect easily); no email invitations until the server can check emails, so we add one test worker ourselves (Sobia: good for safety); notes are kept by ID, not by name (Sobia worked out that a name is not unique)
 - **Step 04 plan, told to Sobia:** a personal company's creator is `admin`, others are `member`; email service later; test the free plan first and show options before anything costs money.
 - **My decisions:** saved in Sobia's own words in step 03's `NOTES.md`
