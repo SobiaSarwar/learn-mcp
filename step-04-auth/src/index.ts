@@ -3,6 +3,8 @@ import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontex
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
 import { AUTH_PATH, createAuth, settingsFor } from "./auth.ts";
+import type { Caller } from "./identity.ts";
+import { callerFrom, withCaller } from "./identity.ts";
 import { createNote, deleteNote, getNote, listNotes } from "./notes.ts";
 import { handlePage, PAGE_PATHS } from "./pages.ts";
 
@@ -66,8 +68,15 @@ function summaryRequest(tag?: string): string {
 	return `${opening} If notes are already attached to this chat, use those too. Group the summary by customer, with dates. ${whenEmpty}`;
 }
 
-// Runs once per request, so no two requests ever share a server object.
-function createServer(): McpServer {
+// A line in the server's log for each change: who did it, in which company and
+// with which role. It never holds the note's text or a customer's name.
+function logChange(event: string, { companyId, userId, role }: Caller, noteId: string): void {
+	console.log({ event, companyId, userId, role, noteId });
+}
+
+// Runs once per request, so no two requests ever share a server object. The
+// caller comes from the checked token, so every tool below knows who is asking.
+function createServer(caller: Caller): McpServer {
 	const server = new McpServer(
 		{ name: "learn-mcp-step-04", version: "1.0.0" },
 		{ cacheHints: { "resources/list": LIST_CACHE } },
@@ -167,6 +176,7 @@ function createServer(): McpServer {
 		},
 		async ({ customer, text }) => {
 			const note = await createNote(env.NOTES, customer, text);
+			logChange("note.created", caller, note.id);
 			// Tell apps that are listening to fetch the list of resources again.
 			handler.notify.resourcesChanged();
 			// Text is for reading; structuredContent is the same answer as data.
@@ -268,6 +278,7 @@ function createServer(): McpServer {
 			if (!note) {
 				return noteNotFound(id);
 			}
+			logChange("note.deleted", caller, id);
 			handler.notify.resourcesChanged();
 			return {
 				content: [{ type: "text", text: `Deleted the note about ${note.customer} (ID ${id}).` }],
@@ -279,10 +290,14 @@ function createServer(): McpServer {
 	return server;
 }
 
+const MCP_PATH = "/mcp";
+
 // Created once, when the Worker starts. That is safe because the handler holds
 // no request data: it only knows how to call createServer for each request.
 // Its notify methods reach only the streams open on this copy of the Worker.
-const handler = createMcpHandler(createServer, { route: "/mcp" });
+const handler = createMcpHandler(({ authInfo }) => createServer(callerFrom(authInfo)), {
+	route: MCP_PATH,
+});
 
 // The only sign-in addresses that apps may call. Better Auth has many more, such
 // as inviting people to a company, and those stay closed.
@@ -301,14 +316,19 @@ const APP_AUTH_PATHS = new Set([
 
 // Workers expects an object with a fetch method here, not the handler itself.
 export default {
-	fetch(request, workerEnv, ctx) {
+	async fetch(request, workerEnv) {
 		const { pathname } = new URL(request.url);
 		const isPage = PAGE_PATHS.has(pathname);
-		if (!isPage && !APP_AUTH_PATHS.has(pathname)) {
-			return handler(request, workerEnv, ctx);
+		if (pathname !== MCP_PATH && !isPage && !APP_AUTH_PATHS.has(pathname)) {
+			return new Response("Not Found", { status: 404 });
 		}
 		const settings = settingsFor(request, workerEnv);
 		const auth = createAuth(settings, workerEnv.DB);
+		if (pathname === MCP_PATH) {
+			return withCaller(request, auth, settings, workerEnv.DB, (checked, authInfo) =>
+				handler.fetch(checked, { authInfo }),
+			);
+		}
 		return isPage ? handlePage(request, auth, settings, workerEnv.DB) : auth.handler(request);
 	},
 } satisfies ExportedHandler<Env>;

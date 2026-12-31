@@ -1,8 +1,8 @@
-import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it } from "vitest";
 import { z } from "zod";
 import worker from "../src/index.ts";
+import { connect, newBrowser } from "./sign-in.ts";
 
 const PROTOCOL_VERSION = "2026-07-28";
 // The code the MCP spec asks for when a resource doesn't exist.
@@ -47,11 +47,19 @@ const listSchema = z.object({
 	nextCursor: z.string().optional(),
 });
 
+// One person signs in before the tests, and every request carries their token.
+let token = "";
+
+beforeAll(async () => {
+	token = (await connect(newBrowser())).tokens.access_token;
+});
+
 // Builds one MCP request, the way a client such as Claude would.
 function mcpRequest(method: string, params: Params = {}) {
 	const headers = new Headers({
 		// Real HTTP clients always send Host; a direct call in a test does not.
 		Host: "localhost",
+		Authorization: `Bearer ${token}`,
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
 		"MCP-Protocol-Version": PROTOCOL_VERSION,
@@ -122,7 +130,7 @@ async function readMissingResource(uri: string) {
 // a test of an open stream the test is the client too. Calling the Worker
 // directly keeps the stream and the tool calls in one place.
 function direct(method: string, params: Params) {
-	return worker.fetch(mcpRequest(method, params), env, createExecutionContext());
+	return worker.fetch(mcpRequest(method, params), env);
 }
 
 async function promptText(args: ToolArguments): Promise<string> {
