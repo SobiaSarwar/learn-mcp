@@ -65,7 +65,7 @@ _Written with Claude, from Sobia's tests._
 
 ## Practice
 
-Practice:
+Practice: 1 C, 2 C, 3 A, 4 A, 5 A, 6 A, 7 C, 8 C, 9 A, 10 D, 11 A, 12 C, 13 A, 14 D, 15 D
 
 ## Reflection
 
