@@ -2,10 +2,25 @@
 
 Live server: https://learn-mcp-step-04.sobia-builds.workers.dev/mcp
 Route: Semester edition (class FDE-02)
-Hours: in class ___ · at home ___ · total ___
+Hours: in class 1 · at home 4 · total 5
 Defence video:
 
 ## What I built and how to run it
+
+in step 3 my notes were open to all now the are only accessible to the the person to whome allowed by my server via sighn in method
+
+_Written with Claude:_
+
+Run these from the `step-04-auth` folder (Node.js 24). First, for local use, copy `.dev.vars.example` to `.dev.vars` and put your own long random value in it.
+
+```bash
+npm install
+npm run dev
+npm run typecheck
+npm test
+npm run check
+npm run deploy
+```
 
 ## My decisions
 
@@ -22,6 +37,6 @@ Practice:
 
 ## Reflection
 
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+- What I learned: befor e this i did not know that i can creat a sign in in page with AI ,
+- What was hard, and how I got past it: it was hard to creat a sign in page by my own and claude helped me .
+- What I will learn next on my own: i will learn to creat a server online
