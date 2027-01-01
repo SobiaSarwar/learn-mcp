@@ -33,7 +33,7 @@ npm run deploy
 
 ## Practice
 
-Practice:
+Practice: 1 D, 2 B, 3 C, 4 C, 5 C, 6 A, 7 D, 8 A, 9 D, 10 C, 11 D, 12 B, 13 B, 14 B, 15 D
 
 ## Reflection
 
